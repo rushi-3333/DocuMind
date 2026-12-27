@@ -4,7 +4,7 @@ import DocumentChart from "./components/DocumentChart";
 import ChatPanel from "./components/ChatPanel";
 import { SITE, FEATURES } from "./config/site";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL || "";
 
 const FEATURE_ICONS = {
   upload: (
@@ -31,6 +31,10 @@ function App() {
   const [docInfo, setDocInfo] = useState(null);
 
   const handleUpload = async (file) => {
+    if (file.size > 4 * 1024 * 1024) {
+      setError("Select a PDF up to 4 MB.");
+      return;
+    }
     setUploading(true);
     setError("");
     setDocInfo(null);
@@ -113,6 +117,7 @@ function App() {
               </div>
 
               <div className="landing-right">
+                <p>Text PDF up to 4 MB. Gemini processes the text. The encrypted search session expires after one hour.</p>
                 <UploadPdf onUpload={handleUpload} loading={uploading} />
 
                 {error && <div className="error-banner">{error}</div>}

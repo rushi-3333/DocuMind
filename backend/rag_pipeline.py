@@ -1,4 +1,7 @@
 import os
+import base64
+import secrets
+from cryptography.fernet import Fernet, InvalidToken
 import json
 import re
 import time
@@ -11,20 +14,19 @@ from pypdf import PdfReader
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
+from gemini import Embeddings, Generator
 
 from prompts import QA_SYSTEM_PROMPT, QA_USER_PROMPT, TOPIC_EXTRACTION_PROMPT
 
 load_dotenv(Path(__file__).parent / ".env")
 
-VECTORSTORE_PATH = Path(__file__).parent / "vectorstore"
 COLLECTION_PREFIX = "pdf_chunks"
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 40
 MAX_PDF_PAGES = 50
 MAX_PDF_CHARS = 120_000
-EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001")
-LLM_MODEL = os.getenv("GEMINI_LLM_MODEL", "gemini-2.5-flash-lite")
+EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
+LLM_MODEL = os.getenv("GEMINI_LLM_MODEL", "gemini-3.5-flash-lite")
 
 
 class RAGPipeline:
@@ -35,23 +37,18 @@ class RAGPipeline:
                 "GOOGLE_API_KEY is missing. Copy .env.example to .env and add your Gemini API key."
             )
 
-        self.embeddings = GoogleGenerativeAIEmbeddings(
-            model=EMBEDDING_MODEL,
-            google_api_key=api_key,
-        )
-        self.llm = ChatGoogleGenerativeAI(
-            model=LLM_MODEL,
-            google_api_key=api_key,
-            temperature=0.1,
-        )
+        self.embeddings = Embeddings(EMBEDDING_MODEL)
+        self.llm = Generator(LLM_MODEL)
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=CHUNK_SIZE,
             chunk_overlap=CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", " ", ""],
         )
-        VECTORSTORE_PATH.mkdir(parents=True, exist_ok=True)
-        self.qdrant = QdrantClient(path=str(VECTORSTORE_PATH))
-        self.sessions: dict[str, dict] = {}
+        self.qdrant = QdrantClient(":memory:")
+        key = os.getenv("DOCUMENT_SESSION_KEY")
+        if os.getenv("VERCEL") and not key:
+            raise ValueError("Missing document session key.")
+        self.cipher = Fernet(base64.urlsafe_b64encode(bytes.fromhex(key)[:32]) if key else Fernet.generate_key())
 
     def extract_text_from_pdf(self, file_path: str) -> tuple[str, list[str], int]:
         reader = PdfReader(file_path)
@@ -96,6 +93,9 @@ class RAGPipeline:
         if not vectors:
             raise ValueError("Failed to generate embeddings.")
 
+        return self.store_vectors(chunks, vectors, session_id)
+
+    def store_vectors(self, chunks, vectors, session_id):
         vector_size = len(vectors[0])
         collection = self._ensure_collection(vector_size, session_id)
 
@@ -139,7 +139,7 @@ class RAGPipeline:
                 if "429" not in error_text and "quota" not in error_text.lower():
                     raise
                 if attempt < max_retries - 1:
-                    time.sleep(35 * (attempt + 1))
+                    time.sleep(2 ** attempt)
                     continue
                 raise ValueError(
                     "Gemini API quota exceeded. Wait 1–2 minutes and try again."
@@ -182,21 +182,21 @@ class RAGPipeline:
         ]
 
     def process_pdf(self, file_path: str, file_name: str) -> dict:
-        session_id = str(uuid.uuid4())[:8]
+        session_id = uuid.uuid4().hex
         full_text, pages, page_count = self.extract_text_from_pdf(file_path)
         chunks = self.chunk_text(full_text)
-        collection = self.embed_and_store(chunks, session_id)
+        # Keep the private index with the browser, so any worker can answer a follow-up.
+        if len(chunks) > 450:
+            raise ValueError("Document contains too many sections.")
+        vectors = np.asarray(self.embeddings.embed_documents(chunks), dtype="<f4")
+        if vectors.shape != (len(chunks), 768):
+            raise ValueError("Unexpected embedding dimensions.")
+        state = {"file_name": file_name, "chunks": chunks,
+                 "vectors": base64.b64encode(vectors.tobytes()).decode()}
+        session_id = self.cipher.encrypt(json.dumps(state, ensure_ascii=False).encode()).decode()
         topics = self.extract_topics(full_text)
         page_stats = self.build_page_stats(pages)
         word_count = len(full_text.split())
-
-        self.sessions[session_id] = {
-            "collection": collection,
-            "file_name": file_name,
-            "page_count": page_count,
-            "word_count": word_count,
-            "chunk_count": len(chunks),
-        }
 
         return {
             "session_id": session_id,
@@ -211,15 +211,20 @@ class RAGPipeline:
         }
 
     def answer_question(self, session_id: str, question: str) -> dict:
-        session = self.sessions.get(session_id)
-        if not session:
-            raise ValueError("Session expired or not found. Please upload the PDF again.")
-
+        try:
+            session = json.loads(self.cipher.decrypt(session_id.encode(), ttl=3600))
+        except InvalidToken as exc:
+            raise ValueError("Session expired. Upload the PDF again.") from exc
+        vectors = np.frombuffer(base64.b64decode(session["vectors"]), dtype="<f4").reshape(-1, 768)
         question = question.strip()
         if not question:
             raise ValueError("Please enter a question.")
 
-        hits = self.retrieve(session["collection"], question, top_k=4)
+        collection = self.store_vectors(session["chunks"], vectors.tolist(), uuid.uuid4().hex)
+        try:
+            hits = self.retrieve(collection, question, top_k=4)
+        finally:
+            self.qdrant.delete_collection(collection)
         if not hits:
             return {
                 "answer": "I could not find relevant information in the uploaded PDF.",

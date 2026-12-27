@@ -244,4 +244,11 @@ MIT License
 
 ### Running the UI and API on different hosts
 
-Set `VITE_API_URL` on the frontend to the HTTPS API origin before building. Set `FRONTEND_ORIGINS` on the API to the comma-separated list of frontend origins. Keep `GOOGLE_API_KEY` on the server. Use `GET /health` for process health. PDF uploads are limited to 10 MB.
+Set `VITE_API_URL` on the frontend to the HTTPS API origin before building. Set `FRONTEND_ORIGINS` on the API to the comma-separated list of frontend origins. Keep `GOOGLE_API_KEY` on the server. Use `GET /health` for process health. PDF uploads are limited to 4 MB.
+
+
+## Combined Vercel deployment
+
+Deploy from the repository root. Install with `npm --prefix frontend ci`, build with `npm --prefix frontend run build`, and serve `frontend/dist`. The server entry point is `api/index.py`. Leave VITE_API_URL unset for same-origin requests. Set GOOGLE_API_KEY privately and redeploy. GET /api/health reports configuration, without contacting the model. Uploaded files are removed after processing. Qdrant holds temporary vectors in memory only.
+
+For Vercel, set DOCUMENT_SESSION_KEY to a private random 32-byte or longer hex value. The browser keeps an encrypted, one-hour search index in page memory. Reloading drops it. The API rebuilds a temporary Qdrant collection per question and clears it after retrieval.

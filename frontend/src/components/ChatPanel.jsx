@@ -9,7 +9,7 @@ function ChatPanel({ sessionId, fileName, onError }) {
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+  const API_URL = import.meta.env.VITE_API_URL || "";
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
