@@ -11,8 +11,6 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 from pypdf import PdfReader
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from gemini import Embeddings, Generator
 
@@ -20,7 +18,6 @@ from prompts import QA_SYSTEM_PROMPT, QA_USER_PROMPT, TOPIC_EXTRACTION_PROMPT
 
 load_dotenv(Path(__file__).parent / ".env")
 
-COLLECTION_PREFIX = "pdf_chunks"
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 40
 MAX_PDF_PAGES = 50
@@ -44,7 +41,6 @@ class RAGPipeline:
             chunk_overlap=CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", " ", ""],
         )
-        self.qdrant = QdrantClient(":memory:")
         key = os.getenv("DOCUMENT_SESSION_KEY")
         if os.getenv("VERCEL") and not key:
             raise ValueError("Missing document session key.")
@@ -79,53 +75,29 @@ class RAGPipeline:
     def chunk_text(self, text: str) -> list[str]:
         return self.text_splitter.split_text(text)
 
-    def _ensure_collection(self, vector_size: int, session_id: str) -> str:
-        collection = f"{COLLECTION_PREFIX}_{session_id}"
-        if not self.qdrant.collection_exists(collection):
-            self.qdrant.create_collection(
-                collection_name=collection,
-                vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
-            )
-        return collection
-
-    def embed_and_store(self, chunks: list[str], session_id: str) -> str:
-        vectors = self.embeddings.embed_documents(chunks)
-        if not vectors:
-            raise ValueError("Failed to generate embeddings.")
-
-        return self.store_vectors(chunks, vectors, session_id)
-
     def store_vectors(self, chunks, vectors, session_id):
-        vector_size = len(vectors[0])
-        collection = self._ensure_collection(vector_size, session_id)
+        matrix = np.asarray(vectors, dtype=np.float32)
+        if matrix.ndim != 2 or len(chunks) != len(matrix) or not chunks:
+            raise ValueError("Invalid document embeddings")
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        return [chunks, matrix / np.maximum(norms, 1e-12)]
 
-        points = [
-            PointStruct(
-                id=str(uuid.uuid4()),
-                vector=vector,
-                payload={"text": chunk, "index": idx},
-            )
-            for idx, (chunk, vector) in enumerate(zip(chunks, vectors))
-        ]
+    def embed_and_store(self, chunks, session_id):
+        return self.store_vectors(chunks, self.embeddings.embed_documents(chunks), session_id)
 
-        self.qdrant.upsert(collection_name=collection, points=points)
-        return collection
+    def embed_query(self, query):
+        return self.embeddings.embed_query(query)
 
-    def retrieve(self, collection: str, query: str, top_k: int = 4) -> list[dict]:
-        query_vector = self.embeddings.embed_query(query)
-        results = self.qdrant.query_points(
-            collection_name=collection,
-            query=query_vector,
-            limit=top_k,
-        )
-        return [
-            {
-                "text": point.payload["text"],
-                "score": round(point.score, 4),
-                "index": point.payload.get("index", 0),
-            }
-            for point in results.points
-        ]
+    @staticmethod
+    def cosine_similarity(vec_a, vec_b):
+        return float(np.dot(vec_a, vec_b) / max(np.linalg.norm(vec_a) * np.linalg.norm(vec_b), 1e-12))
+
+    def retrieve(self, collection, query, top_k=4):
+        chunks, matrix = collection
+        vector = np.asarray(self.embed_query(query), dtype=np.float32)
+        scores = matrix @ (vector / max(np.linalg.norm(vector), 1e-12))
+        return [{"text": chunks[idx], "index": int(idx), "score": float(scores[idx])}
+                for idx in np.argsort(-scores)[:top_k]]
 
     def _invoke_llm_with_retry(self, prompt: str, max_retries: int = 3) -> str:
         last_error = None
@@ -224,7 +196,7 @@ class RAGPipeline:
         try:
             hits = self.retrieve(collection, question, top_k=4)
         finally:
-            self.qdrant.delete_collection(collection)
+            collection.clear()
         if not hits:
             return {
                 "answer": "I could not find relevant information in the uploaded PDF.",
