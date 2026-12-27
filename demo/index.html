@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocuMind · Rushi Manala</title>
+<style>
+:root{--ink:#142b38;--accent:#1858a5;--line:#d6dfdf;--soft:#f2f6f6}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--soft)}
+header,main,footer{width:min(900px,92%);margin:auto}header,footer,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between}
+header{padding:23px 0;border-bottom:1px solid var(--line)}header strong{font-size:19px;letter-spacing:-.5px}
+a{color:var(--accent);font-weight:650;text-underline-offset:4px}
+small{font:700 12px/1.6 ui-monospace,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--accent)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.1;letter-spacing:-.04em;margin:10px 0 15px;max-width:750px}
+h2{font-size:21px;line-height:1.35;letter-spacing:-.02em;margin:0 0 12px}
+p{margin:6px 0 14px}main{padding:42px 0 25px}main>p{max-width:700px;color:#48616d;margin-bottom:28px}
+section{background:white;border-radius:18px;border:1px solid var(--line);padding:clamp(16px,4vw,32px);box-shadow:0 8px 24px #0c293505}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:18px}
+label{font-weight:650;display:block;margin-bottom:8px}input,select,textarea,button{font:inherit;border-radius:10px;padding:11px 14px}
+input,select,textarea{width:100%;color:var(--ink);border:1px solid #a5b9c1;background:#fbfcfc;margin:4px 0 10px;font-weight:400}
+textarea{min-height:145px;resize:vertical}button{border:0;background:var(--accent);color:white;font-weight:650;cursor:pointer}
+button:hover{filter:brightness(.88)}button.alt{color:var(--accent);background:var(--soft)}
+input[type=radio],input[type=checkbox]{width:auto;margin:0 10px 0 0;accent-color:var(--accent)}
+.item{display:block;padding:14px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.metric{font-size:34px;font-weight:750;letter-spacing:-1px;color:var(--accent)}
+progress{display:block;width:100%;height:15px;accent-color:var(--accent);margin:10px 0}
+.note,footer{font-size:14px;color:#506875}footer{padding:0 0 30px}button:disabled{opacity:.55;cursor:default}
+[hidden]{display:none!important}:focus-visible{outline:3px solid #d98f19;outline-offset:3px}
+</style></head>
+<body>
+<header><strong>DocuMind</strong><a href="https://github.com/rushi-3333/DocuMind">View source ↗</a></header>
+<main><small>Interactive sample · Passage search</small>
+<h1>Where did the answer come from?</h1><p>Ask about the sample handbook. This browser exercise ranks exact word matches and shows the source page. The full app uses embeddings and Gemini for PDF questions.</p>
+
+<div class="grid"><section><small>Field guide · 3 pages</small><h2>Campus robotics club</h2><div id="pages"></div></section>
+<section><label>Question<input id="question" value="When is the design review?"></label>
+<button id="ask">Find evidence</button> <button class="alt" id="sample">Try another</button><div id="answer" class="item" aria-live="polite"></div></section></div>
+</main>
+<footer><span>Browser only · No data sent to a server</span><a href="https://rushi-3333.github.io/Rushi-Protfolio/#projects">More projects ↗</a></footer>
+<script>
+const el = id => document.getElementById(id);
+
+const pages=['The weekly design review takes place at 4 pm on Friday in Lab 2. Teams bring a short video of their prototype.',
+ 'A student can borrow a robotics kit for seven days. Return kits to the equipment desk before noon.',
+ 'The travel grant covers train tickets up to ₹1,500. Submit receipts within two weeks after the competition.'];
+pages.forEach((t,i)=>{const d=document.createElement('div');d.className='item';d.textContent='Page '+(i+1)+' · '+t;el('pages').append(d);});
+function find(){
+ const terms=[...new Set(el('question').value.toLowerCase().match(/[a-z0-9]+/g)||[])].filter(t=>!['what','the','who','is','how','can','a','on','where','when','in','of','i','do','at','to','for','does'].includes(t));
+ const matches=pages.map((text,i)=>({text,i,score:terms.filter(t=>text.toLowerCase().match(/[a-z0-9]+/g).includes(t)).length})).sort((a,b)=>b.score-a.score);
+ const first=matches[0];
+ el('answer').textContent=first.score?'Page '+(first.i+1)+' · '+first.text:'No supporting passage. Try “kit”, “grant” or “review”.';
+}
+el('ask').onclick=find; el('sample').onclick=()=>{el('question').value='What does the travel grant cover?';find();};
+el('question').onkeydown=e=>{if(e.key==='Enter')find();};find();
+</script>
+</body>
+</html>

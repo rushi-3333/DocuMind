@@ -1,4 +1,4 @@
-import shutil
+import os
 import uuid
 from pathlib import Path
 
@@ -12,7 +12,9 @@ app = FastAPI(title="DocuMind", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=[origin.strip() for origin in os.getenv(
+        "FRONTEND_ORIGINS", "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,16 +56,31 @@ async def upload_pdf(file: UploadFile = File(...)):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
+    if file.size is not None and file.size > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF must be 10 MB or smaller.")
+    if await file.read(5) != b"%PDF-":
+        raise HTTPException(status_code=400, detail="The file is not a PDF.")
+    await file.seek(0)
+    if not os.getenv("GOOGLE_API_KEY") or os.getenv("GOOGLE_API_KEY") == "your_gemini_api_key_here":
+        raise HTTPException(status_code=503, detail="AI service is not configured on this server.")
+
     file_id = str(uuid.uuid4())
     save_path = UPLOADS_DIR / f"{file_id}.pdf"
 
     try:
         with save_path.open("wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+            total = 0
+            while chunk := await file.read(65536):
+                total += len(chunk)
+                if total > 10 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="PDF must be 10 MB or smaller.")
+                buffer.write(chunk)
 
         result = get_engine().upload_pdf(str(save_path), file.filename)
         return {"success": True, "data": result}
 
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -76,7 +93,7 @@ async def upload_pdf(file: UploadFile = File(...)):
                     "If this keeps happening, check usage at https://ai.dev/rate-limit"
                 ),
             ) from exc
-        raise HTTPException(status_code=500, detail=f"Upload failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Unable to complete the request. Check the server configuration.") from exc
     finally:
         if save_path.exists():
             save_path.unlink()
@@ -87,6 +104,8 @@ async def ask_question(body: AskRequest):
     try:
         result = get_engine().ask(body.session_id, body.question)
         return {"success": True, "data": result}
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -96,7 +115,7 @@ async def ask_question(body: AskRequest):
                 status_code=429,
                 detail="Gemini API quota exceeded. Wait 1–2 minutes and try again.",
             ) from exc
-        raise HTTPException(status_code=500, detail=f"Question failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Unable to complete the request. Check the server configuration.") from exc
 
 
 if __name__ == "__main__":

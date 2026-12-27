@@ -1,5 +1,7 @@
 # 📄 DocuMind
 
+**[Interactive sample](https://rushi-3333.github.io/Rushi-Protfolio/demos/documents/)** · Search sample pages and see the passage that matched. The preview runs locally in your browser. The full PDF question-answering service requires FastAPI, Qdrant and a server-side Google API key.
+
 ### AI-Powered PDF Question Answering System using RAG
 
 DocuMind is a Retrieval-Augmented Generation (RAG) application that allows users to upload PDF documents and interact with them through natural language queries. The system retrieves relevant document sections using semantic search and generates accurate answers grounded entirely in the uploaded PDF.
@@ -238,3 +240,8 @@ MIT License
 ---
 
 ⭐ If you found this project useful, please consider giving it a star.
+
+
+### Running the UI and API on different hosts
+
+Set `VITE_API_URL` on the frontend to the HTTPS API origin before building. Set `FRONTEND_ORIGINS` on the API to the comma-separated list of frontend origins. Keep `GOOGLE_API_KEY` on the server. Use `GET /health` for process health. PDF uploads are limited to 10 MB.
