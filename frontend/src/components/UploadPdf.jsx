@@ -6,6 +6,7 @@ function UploadPdf({ onUpload, loading }) {
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) onUpload(file);
   };
 
@@ -13,7 +14,7 @@ function UploadPdf({ onUpload, loading }) {
     e.preventDefault();
     if (loading) return;
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type === "application/pdf") onUpload(file);
+    if (file) onUpload(file);
   };
 
   const handleDragOver = (e) => e.preventDefault();
@@ -21,6 +22,15 @@ function UploadPdf({ onUpload, loading }) {
   return (
     <div
       className={`upload-pdf ${loading ? "disabled" : ""}`}
+      tabIndex={loading ? -1 : 0}
+      role="button"
+      aria-disabled={loading}
+      onKeyDown={event => {
+        if (!loading && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          fileInputRef.current?.click();
+        }
+      }}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       onClick={() => !loading && fileInputRef.current?.click()}
@@ -48,7 +58,7 @@ function UploadPdf({ onUpload, loading }) {
 
       <div className="upload-pdf-tags">
         <span>PDF only</span>
-        <span>Up to 50 pages</span>
+        <span>Up to 4 MB</span>
         <span>Text-based files</span>
       </div>
     </div>

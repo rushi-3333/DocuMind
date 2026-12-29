@@ -339,3 +339,7 @@ body {
     max-width: 120px;
   }
 }
+
+.upload-pdf:focus-visible { outline:3px solid var(--teal); outline-offset:4px; }
+.chat-panel-header { flex-wrap:wrap; gap:12px; }
+.chat-header-text, .chat-bubble { min-width:0; overflow-wrap:anywhere; }

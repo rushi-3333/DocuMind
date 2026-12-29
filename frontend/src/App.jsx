@@ -31,6 +31,10 @@ function App() {
   const [docInfo, setDocInfo] = useState(null);
 
   const handleUpload = async (file) => {
+    if (!/\.pdf$/i.test(file.name) || !file.size) {
+      setError("Choose a non-empty PDF with selectable text.");
+      return;
+    }
     if (file.size > 4 * 1024 * 1024) {
       setError("Select a PDF up to 4 MB.");
       return;
@@ -120,7 +124,7 @@ function App() {
                 <p>Text PDF up to 4 MB. Gemini processes the text. The encrypted search session expires after one hour.</p>
                 <UploadPdf onUpload={handleUpload} loading={uploading} />
 
-                {error && <div className="error-banner">{error}</div>}
+                {error && <div role="alert" className="error-banner">{error}</div>}
 
                 {uploading && (
                   <div className="loading-card">
@@ -136,7 +140,7 @@ function App() {
 
         {docInfo && (
           <div className="workspace">
-            {error && <div className="error-banner">{error}</div>}
+            {error && <div role="alert" className="error-banner">{error}</div>}
 
             <DocumentChart docInfo={docInfo} />
 

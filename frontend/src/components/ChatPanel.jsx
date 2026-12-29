@@ -15,10 +15,28 @@ function ChatPanel({ sessionId, fileName, onError }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
+  function downloadText(lines, name) {
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function saveChat() {
+    const lines = messages.flatMap(message => [
+      message.role === "user" ? "Question" : "Answer", message.text,
+      ...(message.sources || []).map(source => "Section " + source.chunk + " — " + source.excerpt), ""
+    ]);
+    downloadText(lines, "document-notes.txt");
+  }
+
   const sendQuestion = async (question) => {
     const trimmed = question.trim();
     if (!trimmed || loading) return;
 
+    onError("");
     setInput("");
     setMessages((prev) => [...prev, { role: "user", text: trimmed }]);
     setLoading(true);
@@ -45,6 +63,7 @@ function ChatPanel({ sessionId, fileName, onError }) {
         },
       ]);
     } catch (err) {
+      setInput(trimmed);
       onError(err.message || "Something went wrong.");
       setMessages((prev) => prev.slice(0, -1));
     } finally {
@@ -65,7 +84,9 @@ function ChatPanel({ sessionId, fileName, onError }) {
           <h2>Chat with your document</h2>
           <p>Every response is grounded in <strong>{fileName}</strong></p>
         </div>
-        <div className="chat-header-badge">PDF-only answers</div>
+        {messages.length && !loading ? (
+          <button className="btn-ghost" type="button" onClick={saveChat}>Save Q&amp;A</button>
+        ) : <div className="chat-header-badge">PDF-only answers</div>}
       </div>
 
       <div className="chat-messages">
@@ -147,6 +168,7 @@ function ChatPanel({ sessionId, fileName, onError }) {
           <input
             ref={inputRef}
             type="text"
+            maxLength={4000}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Type your question here…"
